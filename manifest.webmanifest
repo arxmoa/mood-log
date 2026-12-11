@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Mood Log",
+  "short_name": "Mood Log",
+  "description": "편하게 적는 감정 기록 저장소",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#151716",
+  "theme_color": "#151716",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

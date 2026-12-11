@@ -1,0 +1,11 @@
+# Raw vault notes & local scratch must never be committed or deployed
+**/raw/
+.local/
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/
