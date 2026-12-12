@@ -83,9 +83,10 @@
 
     <main class="main">
       <section class="composer" aria-label="새 감정 기록">
-        <div class="template-bar" role="group" aria-label="원탭 구조 템플릿 삽입">
-          <button type="button" class="template-btn" data-template="self_audit">+ 자기평가 보정</button>
-          <button type="button" class="template-btn" data-template="decision">+ 의사결정 로그</button>
+        <div class="template-bar" role="tablist" aria-label="입력 모드 선택">
+          <button type="button" class="template-btn is-active" role="tab" aria-selected="true" data-mode="free">자유 기록</button>
+          <button type="button" class="template-btn" role="tab" aria-selected="false" data-mode="self_audit">자기평가 보정</button>
+          <button type="button" class="template-btn" role="tab" aria-selected="false" data-mode="decision">의사결정 로그</button>
         </div>
 
         <textarea
@@ -95,6 +96,50 @@
           placeholder="지금 드는 생각을 정리하지 않고 그대로 적어보세요..."
           aria-label="감정 기록 입력"
         ></textarea>
+
+        <div id="structured-form" class="structured-form" hidden>
+          <label class="sf-field">
+            <span id="sf-label-1" class="sf-label">사실 (일어난 일)</span>
+            <input
+              id="sf-input-1"
+              class="field-input sf-input"
+              type="text"
+              enterkeyhint="next"
+              autocomplete="off"
+              placeholder="예: 목표 2개 중 1개 못 끝냄"
+            >
+          </label>
+          <label class="sf-field">
+            <span id="sf-label-2" class="sf-label">내 해석 (감정·평가)</span>
+            <input
+              id="sf-input-2"
+              class="field-input sf-input"
+              type="text"
+              enterkeyhint="next"
+              autocomplete="off"
+              placeholder="예: 또 계획만 세우고 못 지키는 듯"
+            >
+          </label>
+          <label id="sf-field-3-text" class="sf-field">
+            <span id="sf-label-3" class="sf-label">다음 대응 1줄</span>
+            <input
+              id="sf-input-3"
+              class="field-input sf-input"
+              type="text"
+              enterkeyhint="done"
+              autocomplete="off"
+              placeholder="예: 내일은 목표 1개만, 폰은 거실에"
+            >
+          </label>
+          <label id="sf-field-3-date" class="sf-field" hidden>
+            <span class="sf-label">검증 예정일 (+28일 자동)</span>
+            <input
+              id="sf-input-date"
+              class="field-input sf-input"
+              type="date"
+            >
+          </label>
+        </div>
 
         <div class="composer-footer">
           <div id="mood-chips" class="mood-chips" role="group" aria-label="감정 선택 (선택 사항)"></div>

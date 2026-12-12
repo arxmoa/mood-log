@@ -11,11 +11,46 @@
     expiresAt: null,
   };
 
+  const STRUCTURED_MODES = {
+    self_audit: {
+      heading: '[자기평가 보정]',
+      f1Label: '사실 (일어난 일)',
+      f1Placeholder: '예: 목표 2개 중 1개 못 끝냄',
+      f1Prefix: '- 사실(일어난 일): ',
+      f2Label: '내 해석 (감정·평가)',
+      f2Placeholder: '예: 또 계획만 세우고 못 지키는 듯',
+      f2Prefix: '- 내 해석(감정·평가): ',
+      f3Label: '다음 대응 1줄',
+      f3Placeholder: '예: 내일은 목표 1개만, 폰은 거실에',
+      f3Prefix: '- 다음 대응 1줄: ',
+    },
+    decision: {
+      heading: '[의사결정 로그]',
+      f1Label: '선택 (A 대신 B)',
+      f1Placeholder: '예: 3끼 대신 저녁 1일 1식 (28일)',
+      f1Prefix: '- 선택(A 대신 B): ',
+      f2Label: '핵심 가정·기대 결과',
+      f2Placeholder: '예: 식곤증 줄어 산출 상승. 3일 멍하면 중단',
+      f2Prefix: '- 핵심 가정·기대 결과: ',
+      f3Prefix: '- 검증 예정일: ',
+    },
+  };
+
+  function createEmptyDraft() {
+    return {
+      mode: 'free',
+      text: '',
+      mood: '',
+      self_audit: { f1: '', f2: '', f3: '' },
+      decision: { f1: '', f2: '', date: '' },
+    };
+  }
+
   function createDefaultState() {
     return {
       version: APP_CONFIG.schemaVersion,
       entries: [],
-      draft: { text: '', mood: '' },
+      draft: createEmptyDraft(),
       theme: 'auto',
       settings: {
         projectLink: APP_CONFIG.projectLink,
@@ -58,8 +93,18 @@
     restoreJsonBtn: document.getElementById('restore-json-btn'),
     restoreFileInput: document.getElementById('restore-file-input'),
     factoryResetBtn: document.getElementById('factory-reset-btn'),
-    templateBtns: Array.from(document.querySelectorAll('[data-template]')),
+    modeBtns: Array.from(document.querySelectorAll('[data-mode]')),
     noteInput: document.getElementById('note-input'),
+    structuredForm: document.getElementById('structured-form'),
+    sfLabel1: document.getElementById('sf-label-1'),
+    sfLabel2: document.getElementById('sf-label-2'),
+    sfLabel3: document.getElementById('sf-label-3'),
+    sfInput1: document.getElementById('sf-input-1'),
+    sfInput2: document.getElementById('sf-input-2'),
+    sfInput3: document.getElementById('sf-input-3'),
+    sfInputDate: document.getElementById('sf-input-date'),
+    sfField3Text: document.getElementById('sf-field-3-text'),
+    sfField3Date: document.getElementById('sf-field-3-date'),
     moodChips: document.getElementById('mood-chips'),
     draftStatus: document.getElementById('draft-status'),
     saveBtn: document.getElementById('save-btn'),
@@ -91,6 +136,10 @@
     return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
   }
 
+  function getDefaultReviewDate() {
+    return formatLocalDate(new Date(Date.now() + 28 * 24 * 60 * 60 * 1000));
+  }
+
   function normalizeMoods(rawList) {
     if (!Array.isArray(rawList)) return [...APP_CONFIG.defaultMoods];
     const seen = new Set();
@@ -103,6 +152,29 @@
       }
     }
     return cleaned.length > 0 ? cleaned.slice(0, 12) : [...APP_CONFIG.defaultMoods];
+  }
+
+  function normalizeDraft(raw) {
+    const base = createEmptyDraft();
+    if (!raw || typeof raw !== 'object') return base;
+    const mode = ['free', 'self_audit', 'decision'].includes(raw.mode) ? raw.mode : 'free';
+    const sa = raw.self_audit && typeof raw.self_audit === 'object' ? raw.self_audit : {};
+    const dc = raw.decision && typeof raw.decision === 'object' ? raw.decision : {};
+    return {
+      mode,
+      text: String(raw.text || ''),
+      mood: String(raw.mood || ''),
+      self_audit: {
+        f1: String(sa.f1 || ''),
+        f2: String(sa.f2 || ''),
+        f3: String(sa.f3 || ''),
+      },
+      decision: {
+        f1: String(dc.f1 || ''),
+        f2: String(dc.f2 || ''),
+        date: typeof dc.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dc.date) ? dc.date : '',
+      },
+    };
   }
 
   function normalizeEntry(raw) {
@@ -134,14 +206,11 @@
       const entries = Array.isArray(parsed.entries)
         ? parsed.entries.map(normalizeEntry).filter(Boolean)
         : [];
-      const draft = parsed.draft && typeof parsed.draft === 'object'
-        ? { text: String(parsed.draft.text || ''), mood: String(parsed.draft.mood || '') }
-        : { text: '', mood: '' };
       const settingsObj = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
       return {
         version: APP_CONFIG.schemaVersion,
         entries,
-        draft,
+        draft: normalizeDraft(parsed.draft),
         theme: ['auto', 'light', 'dark'].includes(parsed.theme) ? parsed.theme : 'auto',
         settings: {
           projectLink: typeof settingsObj.projectLink === 'string' ? settingsObj.projectLink.trim() : APP_CONFIG.projectLink,
@@ -412,15 +481,99 @@
     textarea.style.height = `${Math.max(104, textarea.scrollHeight)}px`;
   }
 
-  function syncComposerFromDraft() {
-    els.noteInput.value = state.draft.text;
-    resizeTextarea(els.noteInput);
-    renderMoodChips();
-    updateSaveButton();
+  function hasActiveDraftContent() {
+    const mode = state.draft.mode;
+    if (mode === 'self_audit') {
+      const sa = state.draft.self_audit;
+      return Boolean(sa.f1.trim() || sa.f2.trim() || sa.f3.trim());
+    }
+    if (mode === 'decision') {
+      const dc = state.draft.decision;
+      return Boolean(dc.f1.trim() || dc.f2.trim());
+    }
+    return state.draft.text.trim().length > 0;
+  }
+
+  function hasAnyDraftContent() {
+    const sa = state.draft.self_audit;
+    const dc = state.draft.decision;
+    return Boolean(
+      state.draft.text.trim() ||
+      sa.f1.trim() || sa.f2.trim() || sa.f3.trim() ||
+      dc.f1.trim() || dc.f2.trim()
+    );
   }
 
   function updateSaveButton() {
-    els.saveBtn.disabled = els.noteInput.value.trim().length === 0;
+    els.saveBtn.disabled = !hasActiveDraftContent();
+  }
+
+  function syncComposerFromDraft() {
+    const mode = state.draft.mode || 'free';
+
+    els.modeBtns.forEach((btn) => {
+      const active = btn.dataset.mode === mode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    if (mode === 'free') {
+      els.noteInput.hidden = false;
+      els.structuredForm.hidden = true;
+      els.noteInput.value = state.draft.text;
+      resizeTextarea(els.noteInput);
+    } else {
+      const meta = STRUCTURED_MODES[mode];
+      els.noteInput.hidden = true;
+      els.structuredForm.hidden = false;
+      els.sfLabel1.textContent = meta.f1Label;
+      els.sfInput1.placeholder = meta.f1Placeholder;
+      els.sfLabel2.textContent = meta.f2Label;
+      els.sfInput2.placeholder = meta.f2Placeholder;
+
+      if (mode === 'self_audit') {
+        els.sfField3Text.hidden = false;
+        els.sfField3Date.hidden = true;
+        els.sfLabel3.textContent = meta.f3Label;
+        els.sfInput3.placeholder = meta.f3Placeholder;
+        els.sfInput2.setAttribute('enterkeyhint', 'next');
+        els.sfInput1.value = state.draft.self_audit.f1;
+        els.sfInput2.value = state.draft.self_audit.f2;
+        els.sfInput3.value = state.draft.self_audit.f3;
+      } else {
+        els.sfField3Text.hidden = true;
+        els.sfField3Date.hidden = false;
+        els.sfInput2.setAttribute('enterkeyhint', 'done');
+        els.sfInput1.value = state.draft.decision.f1;
+        els.sfInput2.value = state.draft.decision.f2;
+        els.sfInputDate.value = state.draft.decision.date || getDefaultReviewDate();
+      }
+    }
+
+    renderMoodChips();
+    updateSaveButton();
+    els.draftStatus.textContent = hasActiveDraftContent() ? '임시 저장됨' : '';
+  }
+
+  function setComposerMode(nextMode, options = {}) {
+    if (!['free', 'self_audit', 'decision'].includes(nextMode)) return;
+    state.draft.mode = nextMode;
+    persistState();
+    syncComposerFromDraft();
+
+    if (options.focus) {
+      requestAnimationFrame(() => {
+        if (nextMode === 'free') {
+          els.noteInput.focus();
+          const len = els.noteInput.value.length;
+          els.noteInput.setSelectionRange(len, len);
+        } else {
+          els.sfInput1.focus();
+          const len = els.sfInput1.value.length;
+          els.sfInput1.setSelectionRange(len, len);
+        }
+      });
+    }
   }
 
   function handleDraftChange() {
@@ -428,58 +581,56 @@
     persistState();
     resizeTextarea(els.noteInput);
     updateSaveButton();
-    els.draftStatus.textContent = state.draft.text.trim() ? '임시 저장됨' : '';
+    els.draftStatus.textContent = hasActiveDraftContent() ? '임시 저장됨' : '';
   }
 
-  function buildAuditTemplate(kind) {
-    if (kind === 'self_audit') {
-      const firstLine = '- 사실(일어난 일): ';
-      const text = [
-        '[자기평가 보정]',
-        firstLine,
-        '- 내 해석(감정·평가): ',
-        '- 다음 대응 1줄: ',
-      ].join('\n');
-      return {
-        text,
-        cursorOffset: '[자기평가 보정]\n'.length + firstLine.length,
-        label: '자기평가 보정',
-      };
+  function handleStructuredInput() {
+    const mode = state.draft.mode;
+    if (mode === 'self_audit') {
+      state.draft.self_audit.f1 = els.sfInput1.value;
+      state.draft.self_audit.f2 = els.sfInput2.value;
+      state.draft.self_audit.f3 = els.sfInput3.value;
+    } else if (mode === 'decision') {
+      state.draft.decision.f1 = els.sfInput1.value;
+      state.draft.decision.f2 = els.sfInput2.value;
+      state.draft.decision.date = els.sfInputDate.value;
     }
-
-    if (kind === 'decision') {
-      const reviewDate = formatLocalDate(new Date(Date.now() + 28 * 24 * 60 * 60 * 1000));
-      const firstLine = '- 선택(A 대신 B): ';
-      const text = [
-        '[의사결정 로그]',
-        firstLine,
-        '- 핵심 가정·기대 결과: ',
-        `- 검증 예정일: ${reviewDate}`,
-      ].join('\n');
-      return {
-        text,
-        cursorOffset: '[의사결정 로그]\n'.length + firstLine.length,
-        label: '의사결정 로그',
-      };
-    }
-
-    return null;
+    persistState();
+    updateSaveButton();
+    els.draftStatus.textContent = hasActiveDraftContent() ? '임시 저장됨' : '';
   }
 
-  function insertTemplate(kind) {
-    const tpl = buildAuditTemplate(kind);
-    if (!tpl) return;
+  function buildEntryTextFromDraft() {
+    const mode = state.draft.mode;
+    if (mode === 'self_audit') {
+      const meta = STRUCTURED_MODES.self_audit;
+      const f1 = state.draft.self_audit.f1.trim();
+      const f2 = state.draft.self_audit.f2.trim();
+      const f3 = state.draft.self_audit.f3.trim();
+      if (!f1 && !f2 && !f3) return '';
+      return [
+        meta.heading,
+        `${meta.f1Prefix}${f1 || '-'}`,
+        `${meta.f2Prefix}${f2 || '-'}`,
+        `${meta.f3Prefix}${f3 || '-'}`,
+      ].join('\n');
+    }
 
-    const current = els.noteInput.value;
-    const prefix = current.trim().length > 0 ? `${current.replace(/\s+$/, '')}\n\n` : '';
-    const nextValue = prefix + tpl.text;
-    const cursorPos = prefix.length + tpl.cursorOffset;
+    if (mode === 'decision') {
+      const meta = STRUCTURED_MODES.decision;
+      const f1 = state.draft.decision.f1.trim();
+      const f2 = state.draft.decision.f2.trim();
+      const dateVal = (state.draft.decision.date || els.sfInputDate.value || getDefaultReviewDate()).trim();
+      if (!f1 && !f2) return '';
+      return [
+        meta.heading,
+        `${meta.f1Prefix}${f1 || '-'}`,
+        `${meta.f2Prefix}${f2 || '-'}`,
+        `${meta.f3Prefix}${dateVal}`,
+      ].join('\n');
+    }
 
-    els.noteInput.value = nextValue;
-    handleDraftChange();
-    els.noteInput.focus();
-    els.noteInput.setSelectionRange(cursorPos, cursorPos);
-    showToast(`${tpl.label} 템플릿을 넣었어요.`);
+    return els.noteInput.value.trim();
   }
 
   function applyUrlShortcutParams() {
@@ -491,22 +642,10 @@
 
       if (templateParam === 'self_audit' || templateParam === 'decision') {
         handled = true;
-        const tpl = buildAuditTemplate(templateParam);
-        if (tpl && els.noteInput.value.trim() === tpl.text.trim()) {
-          requestAnimationFrame(() => {
-            els.noteInput.focus();
-            els.noteInput.setSelectionRange(tpl.cursorOffset, tpl.cursorOffset);
-          });
-        } else {
-          insertTemplate(templateParam);
-        }
+        setComposerMode(templateParam, { focus: true });
       } else if (focusParam === '1') {
         handled = true;
-        requestAnimationFrame(() => {
-          els.noteInput.focus();
-          const len = els.noteInput.value.length;
-          els.noteInput.setSelectionRange(len, len);
-        });
+        setComposerMode(state.draft.mode || 'free', { focus: true });
       }
 
       if (handled && window.history && typeof window.history.replaceState === 'function') {
@@ -519,7 +658,7 @@
   }
 
   function saveEntry() {
-    const text = els.noteInput.value.trim();
+    const text = buildEntryTextFromDraft();
     if (!text) return;
 
     const now = new Date();
@@ -533,15 +672,24 @@
       syncedAt: null,
     };
 
+    const prevMode = state.draft.mode;
     state.entries.unshift(entry);
-    state.draft = { text: '', mood: '' };
+    if (prevMode === 'self_audit') {
+      state.draft.self_audit = { f1: '', f2: '', f3: '' };
+    } else if (prevMode === 'decision') {
+      state.draft.decision = { f1: '', f2: '', date: '' };
+    } else {
+      state.draft.text = '';
+    }
+    state.draft.mood = '';
+    state.draft.mode = 'free';
     persistState();
 
     syncComposerFromDraft();
     renderFilterChips();
     els.draftStatus.textContent = '남겼어요';
     setTimeout(() => {
-      if (!els.noteInput.value.trim()) els.draftStatus.textContent = '';
+      if (!hasActiveDraftContent()) els.draftStatus.textContent = '';
     }, 1400);
 
     renderFeed();
@@ -933,7 +1081,7 @@
   }
 
   function handleClearEntries() {
-    if (state.entries.length === 0 && !state.draft.text.trim()) {
+    if (state.entries.length === 0 && !hasAnyDraftContent()) {
       showToast('비울 기록이 없어요.');
       return;
     }
@@ -1036,8 +1184,10 @@
     els.pwaBtn.addEventListener('click', handlePwaButtonClick);
   }
 
-  els.templateBtns.forEach((btn) => {
-    btn.addEventListener('click', () => insertTemplate(btn.dataset.template));
+  els.modeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setComposerMode(btn.dataset.mode, { focus: true });
+    });
   });
 
   els.noteInput.addEventListener('input', handleDraftChange);
@@ -1046,6 +1196,46 @@
       e.preventDefault();
       saveEntry();
     }
+  });
+
+  // 3-field structured form input & Enter-to-next / Enter-to-save navigation
+  [els.sfInput1, els.sfInput2, els.sfInput3, els.sfInputDate].forEach((input) => {
+    input.addEventListener('input', handleStructuredInput);
+  });
+  els.sfInputDate.addEventListener('change', handleStructuredInput);
+
+  els.sfInput1.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      saveEntry();
+    } else {
+      els.sfInput2.focus();
+    }
+  });
+
+  els.sfInput2.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      saveEntry();
+    } else if (state.draft.mode === 'self_audit') {
+      els.sfInput3.focus();
+    } else {
+      saveEntry();
+    }
+  });
+
+  els.sfInput3.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    saveEntry();
+  });
+
+  els.sfInputDate.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    saveEntry();
   });
 
   els.saveBtn.addEventListener('click', saveEntry);
@@ -1149,6 +1339,10 @@
 
   const handledShortcut = applyUrlShortcutParams();
   if (!handledShortcut && window.matchMedia('(pointer: fine)').matches) {
-    els.noteInput.focus();
+    if (state.draft.mode === 'free') {
+      els.noteInput.focus();
+    } else {
+      els.sfInput1.focus();
+    }
   }
 })();
