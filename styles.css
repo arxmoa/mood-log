@@ -142,6 +142,7 @@ html, body {
 .danger-btn,
 .chip,
 .filter-chip,
+.template-btn,
 .scope-tab,
 .primary-btn,
 .entry-btn {
@@ -286,8 +287,38 @@ html, body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px 16px 12px;
+  padding: 12px 16px 12px;
   box-shadow: var(--shadow);
+}
+
+.template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.template-btn {
+  background: var(--chip-bg);
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.template-btn:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.template-btn:active {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .note-input {
@@ -702,6 +733,11 @@ html, body {
   .filter-chip {
     padding: 7px 13px;
     font-size: 13.5px;
+  }
+
+  .template-btn {
+    padding: 6px 12px;
+    font-size: 12.5px;
   }
 
   .subtle-btn,

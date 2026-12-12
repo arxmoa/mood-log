@@ -58,6 +58,7 @@
     restoreJsonBtn: document.getElementById('restore-json-btn'),
     restoreFileInput: document.getElementById('restore-file-input'),
     factoryResetBtn: document.getElementById('factory-reset-btn'),
+    templateBtns: Array.from(document.querySelectorAll('[data-template]')),
     noteInput: document.getElementById('note-input'),
     moodChips: document.getElementById('mood-chips'),
     draftStatus: document.getElementById('draft-status'),
@@ -428,6 +429,57 @@
     resizeTextarea(els.noteInput);
     updateSaveButton();
     els.draftStatus.textContent = state.draft.text.trim() ? '임시 저장됨' : '';
+  }
+
+  function buildAuditTemplate(kind) {
+    if (kind === 'self_audit') {
+      const firstLine = '- 사실(일어난 일): ';
+      const text = [
+        '[자기평가 보정]',
+        firstLine,
+        '- 내 해석(감정·평가): ',
+        '- 다음 대응 1줄: ',
+      ].join('\n');
+      return {
+        text,
+        cursorOffset: '[자기평가 보정]\n'.length + firstLine.length,
+        label: '자기평가 보정',
+      };
+    }
+
+    if (kind === 'decision') {
+      const reviewDate = formatLocalDate(new Date(Date.now() + 28 * 24 * 60 * 60 * 1000));
+      const firstLine = '- 선택(A 대신 B): ';
+      const text = [
+        '[의사결정 로그]',
+        firstLine,
+        '- 핵심 가정·기대 결과: ',
+        `- 검증 예정일: ${reviewDate}`,
+      ].join('\n');
+      return {
+        text,
+        cursorOffset: '[의사결정 로그]\n'.length + firstLine.length,
+        label: '의사결정 로그',
+      };
+    }
+
+    return null;
+  }
+
+  function insertTemplate(kind) {
+    const tpl = buildAuditTemplate(kind);
+    if (!tpl) return;
+
+    const current = els.noteInput.value;
+    const prefix = current.trim().length > 0 ? `${current.replace(/\s+$/, '')}\n\n` : '';
+    const nextValue = prefix + tpl.text;
+    const cursorPos = prefix.length + tpl.cursorOffset;
+
+    els.noteInput.value = nextValue;
+    handleDraftChange();
+    els.noteInput.focus();
+    els.noteInput.setSelectionRange(cursorPos, cursorPos);
+    showToast(`${tpl.label} 템플릿을 넣었어요.`);
   }
 
   function saveEntry() {
@@ -947,6 +999,10 @@
   if (els.pwaBtn) {
     els.pwaBtn.addEventListener('click', handlePwaButtonClick);
   }
+
+  els.templateBtns.forEach((btn) => {
+    btn.addEventListener('click', () => insertTemplate(btn.dataset.template));
+  });
 
   els.noteInput.addEventListener('input', handleDraftChange);
   els.noteInput.addEventListener('keydown', (e) => {
