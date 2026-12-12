@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Mood Log",
   "short_name": "Mood Log",
-  "description": "편하게 적는 감정 기록 저장소",
+  "description": "편하게 적는 감정 기록 · 자기평가 보정 · 의사결정 로그 저장소",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
@@ -15,6 +15,34 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "자기평가 보정",
+      "short_name": "자기평가",
+      "description": "사실·해석·다음 대응 템플릿으로 바로 시작",
+      "url": "./?template=self_audit&focus=1",
+      "icons": [
+        {
+          "src": "./icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "의사결정 로그",
+      "short_name": "의사결정",
+      "description": "선택·핵심 가정·검증일 템플릿으로 바로 시작",
+      "url": "./?template=decision&focus=1",
+      "icons": [
+        {
+          "src": "./icon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
     }
   ]
 }

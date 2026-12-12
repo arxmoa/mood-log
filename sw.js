@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CACHE_NAME = 'mood-log-shell-v3';
+  const CACHE_NAME = 'mood-log-shell-v4';
   const SHELL_ASSETS = [
     './',
     './index.html',
@@ -42,14 +42,14 @@
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res && res.ok && !res.redirected && res.type === 'basic') {
+          if (res && res.ok && !res.redirected && res.type === 'basic' && !url.search) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
           }
           return res;
         })
         .catch(async () => {
-          const cached = await caches.match(req);
+          const cached = await caches.match(req, { ignoreSearch: req.mode === 'navigate' });
           if (cached) return cached;
           if (req.mode === 'navigate') {
             return caches.match('./index.html');

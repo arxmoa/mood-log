@@ -482,6 +482,42 @@
     showToast(`${tpl.label} 템플릿을 넣었어요.`);
   }
 
+  function applyUrlShortcutParams() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const templateParam = params.get('template');
+      const focusParam = params.get('focus');
+      let handled = false;
+
+      if (templateParam === 'self_audit' || templateParam === 'decision') {
+        handled = true;
+        const tpl = buildAuditTemplate(templateParam);
+        if (tpl && els.noteInput.value.trim() === tpl.text.trim()) {
+          requestAnimationFrame(() => {
+            els.noteInput.focus();
+            els.noteInput.setSelectionRange(tpl.cursorOffset, tpl.cursorOffset);
+          });
+        } else {
+          insertTemplate(templateParam);
+        }
+      } else if (focusParam === '1') {
+        handled = true;
+        requestAnimationFrame(() => {
+          els.noteInput.focus();
+          const len = els.noteInput.value.length;
+          els.noteInput.setSelectionRange(len, len);
+        });
+      }
+
+      if (handled && window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      return handled;
+    } catch {
+      return false;
+    }
+  }
+
   function saveEntry() {
     const text = els.noteInput.value.trim();
     if (!text) return;
@@ -1111,7 +1147,8 @@
   renderFilterChips();
   renderFeed();
 
-  if (window.matchMedia('(pointer: fine)').matches) {
+  const handledShortcut = applyUrlShortcutParams();
+  if (!handledShortcut && window.matchMedia('(pointer: fine)').matches) {
     els.noteInput.focus();
   }
 })();
