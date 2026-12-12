@@ -25,6 +25,7 @@
         <span id="entry-count" class="count-pill" aria-live="polite">0</span>
       </div>
       <div class="topbar-actions">
+        <button id="pwa-btn" class="icon-btn is-install" type="button" hidden aria-label="앱 설치 또는 업데이트">설치</button>
         <button id="toggle-search-btn" class="icon-btn" type="button" aria-label="검색 열기" title="검색">검색</button>
         <button id="toggle-settings-btn" class="icon-btn" type="button" aria-label="설정 열기" title="설정">설정</button>
         <button id="theme-btn" class="icon-btn" type="button" aria-label="테마 전환" title="테마 전환">자동</button>
@@ -69,8 +70,8 @@
       <div class="settings-divider"></div>
 
       <div class="backup-block">
-        <span class="field-label">JSON 전체 백업 · 복원</span>
-        <p class="backup-desc">브라우저 데이터 초기화에 대비해 전체 기록과 설정을 파일로 보관하거나 기존 기록에 중복 없이 합칠 수 있습니다.</p>
+        <span class="field-label">Spoke v1 JSON 전체 백업 · 복원</span>
+        <p class="backup-desc"><code>settings</code>와 <code>records</code>를 분리한 스키마 v1 백업으로 보관하거나 기존 기록에 중복 없이 병합 복원합니다(구형 백업 호환).</p>
         <div class="settings-row">
           <button id="backup-json-btn" class="subtle-btn" type="button">JSON 백업</button>
           <button id="restore-json-btn" class="subtle-btn" type="button">JSON 복원 (병합)</button>
@@ -112,12 +113,21 @@
       </section>
 
       <section class="handoff-bar" aria-label="P-IDAS 환류 및 관리">
+        <div class="handoff-top">
+          <div class="scope-switch" role="group" aria-label="환류 범위 선택">
+            <button type="button" class="scope-tab is-active" data-export-scope="unsynced">
+              미전송 <span id="unsynced-count" class="unsynced-badge">0</span>
+            </button>
+            <button type="button" class="scope-tab" data-export-scope="all">전체</button>
+          </div>
+          <button id="clear-btn" class="danger-btn" type="button">기록 비우기</button>
+        </div>
         <div class="handoff-group">
           <button id="share-btn" class="subtle-btn" type="button">공유</button>
           <button id="download-btn" class="subtle-btn" type="button">.md 저장</button>
           <button id="copy-btn" class="subtle-btn" type="button">복사</button>
+          <button id="mark-synced-btn" class="accent-btn" type="button">전송 완료 표시</button>
         </div>
-        <button id="clear-btn" class="danger-btn" type="button">기록 비우기</button>
       </section>
 
       <section id="feed" class="feed" aria-label="저장된 감정 기록"></section>

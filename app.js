@@ -5,6 +5,7 @@
     appId: 'mood-log',
     appName: 'Mood Log',
     storageKey: 'pidas_micro_mood-log_v1',
+    schemaVersion: 1,
     defaultMoods: ['고요', '무거움', '복잡함', '따뜻함', '홀가분'],
     projectLink: '',
     expiresAt: null,
@@ -12,7 +13,7 @@
 
   function createDefaultState() {
     return {
-      version: 1,
+      version: APP_CONFIG.schemaVersion,
       entries: [],
       draft: { text: '', mood: '' },
       theme: 'auto',
@@ -26,6 +27,7 @@
   let state = loadState();
   let filterMood = '';
   let searchQuery = '';
+  let exportScope = 'unsynced'; // 'unsynced' | 'all'
   let editingId = null;
   let clearArmed = false;
   let clearArmTimer = null;
@@ -34,9 +36,16 @@
   let toastTimer = null;
   let lastDeleted = null;
 
+  // PWA Install & Update State
+  const isHttpOrigin = /^https?:$/.test(window.location.protocol);
+  let deferredInstallPrompt = null;
+  let waitingWorker = null;
+  let updateNotified = false;
+
   const els = {
     entryCount: document.getElementById('entry-count'),
     expiryBanner: document.getElementById('expiry-banner'),
+    pwaBtn: document.getElementById('pwa-btn'),
     toggleSearchBtn: document.getElementById('toggle-search-btn'),
     toggleSettingsBtn: document.getElementById('toggle-settings-btn'),
     themeBtn: document.getElementById('theme-btn'),
@@ -56,9 +65,12 @@
     filterBar: document.getElementById('filter-bar'),
     searchInput: document.getElementById('search-input'),
     filterChips: document.getElementById('filter-chips'),
+    scopeTabs: Array.from(document.querySelectorAll('[data-export-scope]')),
+    unsyncedCount: document.getElementById('unsynced-count'),
     shareBtn: document.getElementById('share-btn'),
     downloadBtn: document.getElementById('download-btn'),
     copyBtn: document.getElementById('copy-btn'),
+    markSyncedBtn: document.getElementById('mark-synced-btn'),
     clearBtn: document.getElementById('clear-btn'),
     feed: document.getElementById('feed'),
     toast: document.getElementById('toast'),
@@ -109,6 +121,7 @@
         : formatLocalTime(validDate),
       mood: typeof raw.mood === 'string' ? raw.mood.trim().slice(0, 16) : '',
       text,
+      syncedAt: typeof raw.syncedAt === 'string' && raw.syncedAt.trim() ? raw.syncedAt.trim() : null,
     };
   }
 
@@ -125,7 +138,7 @@
         : { text: '', mood: '' };
       const settingsObj = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
       return {
-        version: 1,
+        version: APP_CONFIG.schemaVersion,
         entries,
         draft,
         theme: ['auto', 'light', 'dark'].includes(parsed.theme) ? parsed.theme : 'auto',
@@ -167,6 +180,135 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function isStandaloneMode() {
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+      return true;
+    }
+    return Boolean(window.navigator && window.navigator.standalone);
+  }
+
+  function isIosSafari() {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isWebkit = /WebKit/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+    return isIos && isWebkit;
+  }
+
+  function syncPwaButton() {
+    if (!els.pwaBtn) return;
+    if (waitingWorker) {
+      els.pwaBtn.hidden = false;
+      els.pwaBtn.textContent = '업데이트';
+      els.pwaBtn.classList.remove('is-install');
+      els.pwaBtn.classList.add('is-update');
+      return;
+    }
+    if (!isHttpOrigin || isStandaloneMode()) {
+      els.pwaBtn.hidden = true;
+      return;
+    }
+    els.pwaBtn.hidden = false;
+    els.pwaBtn.textContent = '설치';
+    els.pwaBtn.classList.remove('is-update');
+    els.pwaBtn.classList.add('is-install');
+  }
+
+  async function handlePwaButtonClick() {
+    if (waitingWorker) {
+      try {
+        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      } catch {
+        window.location.reload();
+      }
+      return;
+    }
+    if (isStandaloneMode()) {
+      showToast('이미 홈 화면 앱으로 실행 중입니다.');
+      return;
+    }
+    if (deferredInstallPrompt) {
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      syncPwaButton();
+      try {
+        promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          showToast('홈 화면에 Mood Log를 추가했어요.');
+        }
+      } catch {
+        // ignore prompt errors
+      }
+      return;
+    }
+    if (isIosSafari()) {
+      showToast('Safari 공유 버튼(□↑) → "홈 화면에 추가"로 설치하세요.');
+      return;
+    }
+    showToast('브라우저 메뉴에서 "홈 화면에 추가" 또는 "앱 설치"를 선택하세요.');
+  }
+
+  function bindPwaLifecycle() {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      syncPwaButton();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      syncPwaButton();
+      showToast('Mood Log 설치가 완료됐어요.');
+    });
+
+    window.addEventListener('offline', () => {
+      showToast('오프라인 상태에서도 로컬 기록과 환류 준비가 계속 동작합니다.');
+    });
+
+    if (isHttpOrigin && 'serviceWorker' in navigator) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloaded) return;
+        reloaded = true;
+        window.location.reload();
+      });
+
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './' })
+          .then((reg) => {
+            if (reg.waiting) {
+              waitingWorker = reg.waiting;
+              syncPwaButton();
+              if (!updateNotified) {
+                updateNotified = true;
+                showToast('새 버전이 준비됐어요! 상단 [업데이트]를 눌러 적용하세요.');
+              }
+            }
+            reg.addEventListener('updatefound', () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener('statechange', () => {
+                if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                  waitingWorker = reg.waiting || installing;
+                  syncPwaButton();
+                  if (!updateNotified) {
+                    updateNotified = true;
+                    showToast('새 버전이 다운로드됐어요! 상단 [업데이트]를 눌러 적용하세요.');
+                  }
+                }
+              });
+            });
+          })
+          .catch(() => {});
+      });
+    }
+
+    syncPwaButton();
   }
 
   function applyTheme() {
@@ -300,6 +442,7 @@
       localTime: formatLocalTime(now),
       mood: state.draft.mood || '',
       text,
+      syncedAt: null,
     };
 
     state.entries.unshift(entry);
@@ -327,8 +470,20 @@
     });
   }
 
+  function updateSyncBadges() {
+    const unsynced = state.entries.filter((e) => !e.syncedAt).length;
+    if (els.unsyncedCount) {
+      els.unsyncedCount.textContent = String(unsynced);
+      els.unsyncedCount.classList.toggle('is-zero', unsynced === 0);
+    }
+    els.scopeTabs.forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.exportScope === exportScope);
+    });
+  }
+
   function renderFeed() {
     els.entryCount.textContent = String(state.entries.length);
+    updateSyncBadges();
     const items = getVisibleEntries();
 
     if (items.length === 0) {
@@ -357,6 +512,9 @@
         const moodHtml = entry.mood
           ? `<span class="entry-mood">${escapeHtml(entry.mood)}</span>`
           : '';
+        const syncHtml = entry.syncedAt
+          ? `<span class="entry-sync is-synced">환류됨</span>`
+          : `<span class="entry-sync is-pending">미전송</span>`;
 
         if (isEditing) {
           html.push(`
@@ -365,6 +523,7 @@
                 <div class="entry-left">
                   <span class="entry-time">${escapeHtml(timeStr)}</span>
                   ${moodHtml}
+                  ${syncHtml}
                 </div>
               </div>
               <textarea class="edit-area" data-edit-input="${escapeHtml(entry.id)}">${escapeHtml(entry.text)}</textarea>
@@ -381,6 +540,7 @@
                 <div class="entry-left">
                   <span class="entry-time">${escapeHtml(timeStr)}</span>
                   ${moodHtml}
+                  ${syncHtml}
                 </div>
                 <div class="entry-actions">
                   <button type="button" class="entry-btn" data-action="edit" data-id="${escapeHtml(entry.id)}">수정</button>
@@ -433,8 +593,9 @@
       return;
     }
     const target = state.entries.find((e) => e.id === id);
-    if (target) {
+    if (target && target.text !== nextText) {
       target.text = nextText;
+      target.syncedAt = null;
       persistState();
     }
     editingId = null;
@@ -484,8 +645,20 @@
   }
 
   function getExportEntries() {
-    const visible = getVisibleEntries();
-    return visible.length > 0 ? visible : state.entries;
+    const isFiltering = Boolean(filterMood || searchQuery.trim());
+    const base = isFiltering ? getVisibleEntries() : state.entries;
+    if (exportScope === 'unsynced') {
+      return base.filter((e) => !e.syncedAt);
+    }
+    return base;
+  }
+
+  function getEmptyExportMessage() {
+    if (state.entries.length === 0) return '내보낼 기록이 없어요.';
+    if (exportScope === 'unsynced') {
+      return '미전송 기록이 없어요. 전체를 내보내려면 [전체]를 선택하세요.';
+    }
+    return '조건에 맞는 기록이 없어요.';
   }
 
   function triggerBlobDownload(blob, filename) {
@@ -502,20 +675,20 @@
   function downloadMarkdown() {
     const entries = getExportEntries();
     if (entries.length === 0) {
-      showToast('내보낼 기록이 없어요.');
+      showToast(getEmptyExportMessage());
       return;
     }
     const md = buildMarkdown(entries);
     const filename = getExportFilename();
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     triggerBlobDownload(blob, filename);
-    showToast(`${filename} 저장됨`);
+    showToast(`${filename} 저장됨 (${entries.length}건)`);
   }
 
   async function shareMarkdown() {
     const entries = getExportEntries();
     if (entries.length === 0) {
-      showToast('공유할 기록이 없어요.');
+      showToast(getEmptyExportMessage());
       return;
     }
     const md = buildMarkdown(entries);
@@ -526,11 +699,11 @@
         const file = new File([md], filename, { type: 'text/markdown' });
         if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], title: filename });
-          showToast('공유를 완료했어요.');
+          showToast(`공유를 완료했어요 (${entries.length}건).`);
           return;
         }
         await navigator.share({ title: filename, text: md });
-        showToast('공유를 완료했어요.');
+        showToast(`공유를 완료했어요 (${entries.length}건).`);
         return;
       } catch (err) {
         if (err && err.name === 'AbortError') return;
@@ -543,7 +716,7 @@
   async function copyMarkdown() {
     const entries = getExportEntries();
     if (entries.length === 0) {
-      showToast('복사할 기록이 없어요.');
+      showToast(getEmptyExportMessage());
       return;
     }
     const md = buildMarkdown(entries);
@@ -560,20 +733,49 @@
         document.execCommand('copy');
         temp.remove();
       }
-      showToast('순수 마크다운을 복사했어요.');
+      showToast(`순수 마크다운을 복사했어요 (${entries.length}건).`);
     } catch {
       showToast('복사에 실패했어요. .md 저장을 이용해 주세요.');
     }
   }
 
+  function markSynced() {
+    const isFiltering = Boolean(filterMood || searchQuery.trim());
+    const targets = isFiltering ? getVisibleEntries() : state.entries;
+    const nowIso = new Date().toISOString();
+    let marked = 0;
+
+    for (const entry of targets) {
+      if (!entry.syncedAt) {
+        entry.syncedAt = nowIso;
+        marked += 1;
+      }
+    }
+
+    if (marked === 0) {
+      showToast('이미 모든 기록이 전송 완료 상태예요.');
+      return;
+    }
+
+    persistState();
+    renderFeed();
+    showToast(`${marked}건의 기록을 전송 완료로 표시했어요.`);
+  }
+
+  // Spoke v1 JSON Backup Envelope
   function exportJsonBackup() {
     const payload = {
-      appId: APP_CONFIG.appId,
-      version: 1,
+      source: APP_CONFIG.appId,
+      schemaVersion: APP_CONFIG.schemaVersion,
       exportedAt: new Date().toISOString(),
-      settings: state.settings,
-      theme: state.theme,
-      entries: state.entries,
+      settings: {
+        theme: state.theme,
+        projectLink: state.settings.projectLink,
+        moods: state.settings.moods,
+      },
+      records: {
+        entries: state.entries,
+      },
     };
     const filename = `${formatLocalDate(new Date())}_${APP_CONFIG.appId}_backup.json`;
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -581,6 +783,7 @@
     showToast(`JSON 백업 저장됨 (${state.entries.length}건)`);
   }
 
+  // Supports both Spoke v1 (records.entries) and legacy (entries) backups
   function handleRestoreFile(event) {
     const file = event.target.files && event.target.files[0];
     event.target.value = '';
@@ -590,7 +793,11 @@
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || ''));
-        if (!parsed || !Array.isArray(parsed.entries)) {
+        const rawEntries = parsed && parsed.records && Array.isArray(parsed.records.entries)
+          ? parsed.records.entries
+          : (parsed && Array.isArray(parsed.entries) ? parsed.entries : null);
+
+        if (!rawEntries) {
           showToast('올바른 Mood Log 백업 JSON 파일이 아닙니다.');
           return;
         }
@@ -598,7 +805,7 @@
         const existingIds = new Set(state.entries.map((e) => e.id));
         let addedCount = 0;
 
-        for (const rawItem of parsed.entries) {
+        for (const rawItem of rawEntries) {
           const item = normalizeEntry(rawItem);
           if (!item || existingIds.has(item.id)) continue;
           existingIds.add(item.id);
@@ -615,9 +822,15 @@
           if (Array.isArray(parsed.settings.moods) && parsed.settings.moods.length > 0) {
             state.settings.moods = normalizeMoods(parsed.settings.moods);
           }
+          if (['auto', 'light', 'dark'].includes(parsed.settings.theme)) {
+            state.theme = parsed.settings.theme;
+          }
+        } else if (['auto', 'light', 'dark'].includes(parsed.theme)) {
+          state.theme = parsed.theme;
         }
 
         persistState();
+        applyTheme();
         syncSettingsInputs();
         renderMoodChips();
         renderFilterChips();
@@ -722,7 +935,7 @@
       els.toastAction.onclick = null;
     }
     els.toast.hidden = false;
-    toastTimer = setTimeout(hideToast, actionLabel ? 5000 : 2400);
+    toastTimer = setTimeout(hideToast, actionLabel ? 5000 : 2600);
   }
 
   function hideToast() {
@@ -730,13 +943,11 @@
     els.toast.hidden = true;
   }
 
-  function registerServiceWorker() {
-    if (!('serviceWorker' in navigator)) return;
-    if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // Event wiring
+  if (els.pwaBtn) {
+    els.pwaBtn.addEventListener('click', handlePwaButtonClick);
   }
 
-  // Event wiring
   els.noteInput.addEventListener('input', handleDraftChange);
   els.noteInput.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing) {
@@ -802,6 +1013,13 @@
     renderFeed();
   });
 
+  els.scopeTabs.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      exportScope = btn.dataset.exportScope === 'all' ? 'all' : 'unsynced';
+      updateSyncBadges();
+    });
+  });
+
   els.feed.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
@@ -825,16 +1043,17 @@
   els.shareBtn.addEventListener('click', shareMarkdown);
   els.downloadBtn.addEventListener('click', downloadMarkdown);
   els.copyBtn.addEventListener('click', copyMarkdown);
+  els.markSyncedBtn.addEventListener('click', markSynced);
   els.clearBtn.addEventListener('click', handleClearEntries);
 
   // Init
+  bindPwaLifecycle();
   applyTheme();
   renderExpiryBanner();
   syncSettingsInputs();
   syncComposerFromDraft();
   renderFilterChips();
   renderFeed();
-  registerServiceWorker();
 
   if (window.matchMedia('(pointer: fine)').matches) {
     els.noteInput.focus();
